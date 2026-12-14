@@ -1,5 +1,4 @@
-
-name: CatsVsDogs CI/CD Pipeline
+﻿name: CatsVsDogs CI/CD Pipeline
 
 on:
   push:
@@ -21,24 +20,6 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
-      - name: Check Docker Hub Secrets
-        shell: bash
-        env:
-          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
-          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
-        run: |
-          if [ -n "$DOCKERHUB_USERNAME" ]; then
-            echo "Docker Hub username is available"
-          else
-            echo "Docker Hub username is MISSING"
-          fi
-
-          if [ -n "$DOCKERHUB_TOKEN" ]; then
-            echo "Docker Hub token is available"
-          else
-            echo "Docker Hub token is MISSING"
-          fi
-
       - name: Login to Docker Hub
         if: github.event_name != 'pull_request'
         uses: docker/login-action@v3
@@ -46,7 +27,7 @@ jobs:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-      - name: Build Docker Image
+      - name: Build and Push Docker Image
         uses: docker/build-push-action@v6
         with:
           context: ./app
@@ -55,3 +36,23 @@ jobs:
           tags: |
             kripadhandhania/cats-vs-dogs:latest
             kripadhandhania/cats-vs-dogs:${{ github.sha }}
+
+  deploy-to-kubernetes:
+    needs: build-and-push
+    if: github.event_name != 'pull_request'
+    runs-on: [self-hosted, Windows, X64]
+
+    steps:
+      - name: Verify Minikube Connection
+        run: |
+          kubectl config current-context
+          kubectl get nodes
+
+      - name: Deploy New Image to Minikube
+        run: |
+          kubectl set image deployment/cats-vs-dogs-deployment cats-vs-dogs-container=kripadhandhania/cats-vs-dogs:${{ github.sha }}
+
+      - name: Verify Deployment
+        run: |
+          kubectl rollout status deployment/cats-vs-dogs-deployment --timeout=180s
+          kubectl get pods
